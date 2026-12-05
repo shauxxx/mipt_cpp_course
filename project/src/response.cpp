@@ -124,18 +124,10 @@ void Responder::Execute(const ResponsePlan& plan) {
 
         // цель, по которой уже отработали: на одном процессе срабатывает
         // несколько правил
-        bool repeat = false;
-        for (const std::string& target : done_) {
-            if (target == action.target()) {
-                repeat = true;
-                break;
-            }
-        }
-        if (repeat) {
+        if (!done_.insert(action.target()).second) {
             ++stats_.skipped_repeat;
             continue;
         }
-        done_.push_back(action.target());
 
         if (dry_run_ || os_ == nullptr) {
             std::print("[PLAN] {}\n", ToString(action));

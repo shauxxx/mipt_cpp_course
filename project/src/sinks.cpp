@@ -58,23 +58,22 @@ void DedupSink::operator()(const Detection& detection) {
         return;
     }
 
-    for (Record& record : records_) {
-        if (record.rule == detection.rule && record.pid == detection.pid) {
-            if (detection.ts.ms <= period_ms_ + record.first_time) {
-                if (suppressed_) {
-                    ++(*suppressed_);
-                }
-                return;
-            } else {
-                record.first_time = detection.ts.ms;
-                inner_(detection);
-                return;
+    const DedupKey key{detection.rule, detection.pid};
+    const auto found = first_seen_.find(key);
+    if (found != first_seen_.end()) {
+        if (detection.ts.ms <= period_ms_ + found->second) {
+            if (suppressed_) {
+                ++(*suppressed_);
             }
+            return;
         }
+        found->second = detection.ts.ms;
+        inner_(detection);
+        return;
     }
-    records_.push_back({detection.rule, detection.pid, detection.ts.ms});
+
+    first_seen_[key] = detection.ts.ms;
     inner_(detection);
-    return;
 }
 
 }  // namespace nano_edr
