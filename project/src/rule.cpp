@@ -1,5 +1,10 @@
 #include "rule.h"
 
+#include <algorithm>
+#include <ranges>
+#include <vector>
+#include <cctype>
+
 namespace nano_edr {
 RuleBase::RuleBase(const std::string& id, Severity severity) : id_(id), severity_(severity) {}
 
@@ -14,13 +19,16 @@ void MatchRule::AddCondition(std::unique_ptr<ICondition> condition) {
 }
 
 bool MatchRule::Check(const Event& event) {
-    for (const auto& condition : conditions_) {
-        if (!condition->Matches(event)) {
-            return false;
-        }
+    const bool matched = std::ranges::all_of(
+        conditions_,
+        [&event](const auto& condition) {
+            return condition->Matches(event);
+        });
+
+    if (matched) {
+        CountHit();
     }
-    CountHit();
-    return true;
+    return matched;
 }
 
 SequenceRule::SequenceRule(const std::string& id, Severity severity,
@@ -39,28 +47,31 @@ bool SequenceRule::Check(const Event& event) {
     if (!first_ || !second_) {
         return false;
     }
-    for (size_t i = 0; i < pending();) {
-        if (pending_[i].ts_ms + window_ms_ < event.ts().ms) {
-            pending_.erase(pending_.begin() + i);
-        } else {
-            ++i;
+
+    std::erase_if(pending_, [&](const Pending& p) {
+        return p.ts_ms + window_ms_ < event.ts().ms;
+    });
+
+    if (second_->Matches(event)) {
+        auto it = std::ranges::find_if(
+            pending_,
+            [&](const Pending& p) {
+                return Linked(p, event);
+            });
+
+        if (it != pending_.end()) {
+            pending_.erase(it);
+            CountHit();
+            return true;
         }
     }
-    if ((*second_).Matches(event)) {
-        for (size_t i = 0; i < pending(); ++i) {
-            if (Linked(pending_[i], event)) {
-                pending_.erase(pending_.begin() + i);
-                CountHit();
-                return true;
-            }
-        }
-    }
-    if ((*first_).Matches(event)) {
+
+    if (first_->Matches(event)) {
         pending_.push_back(Pending(event.ts().ms, event.pid()));
     }
-    return false;
-}
 
+    return false;
+} 
 LambdaRule::LambdaRule(const std::string& id, Severity severity, Predicate predicate)
     : RuleBase(id, severity), predicate_(std::move(predicate)) {}
 
