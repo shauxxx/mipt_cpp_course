@@ -1,11 +1,14 @@
+#include "os_source.h"
+
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <exception>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "event.h"
-#include "os_source.h"
-#include "event_source.h"
 
 namespace nano_edr {
 
@@ -25,21 +28,27 @@ Event ConvertOsEventToEvent(const os_event* ev) {
 }
 }  // namespace
 
-OsSource::OsSource(const std::string& config_path) : handle_(config_path) {}
+OsSource::OsSource(OsHandle handle) : handle_(std::move(handle)) {}
 
 void OsSource::Run(IEventHandler* handler) {
-    handle_.Subscribe(&OsSource::Trampoline, handler);
-    handle_.Start();
-
-    os_status status = handle_.Wait(kWaitMs);
-    while (status == OS_TIMEOUT) {
-        handler->OnTick();
-        status = handle_.Wait(kWaitMs);
+    const auto subscribed = handle_.Subscribe(&OsSource::Trampoline, handler);
+    if (!subscribed) {
+        throw std::runtime_error(subscribed.error().Message());
+    }
+    const auto started = handle_.Start();
+    if (!started) {
+        throw std::runtime_error(started.error().Message());
     }
 
-    if (status != OS_OK) {
-        throw std::runtime_error(std::string("источник остановился: ") +
-                                 os_status_str(status));
+    while (true) {
+        const auto outcome = handle_.Wait(kWaitMs);
+        if (!outcome) {
+            throw std::runtime_error(outcome.error().Message());
+        }
+        if (*outcome == WaitOutcome::kFinished) {
+            break;
+        }
+        handler->OnTick();
     }
 }
 
