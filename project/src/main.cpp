@@ -2,15 +2,18 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <memory>
 #include <print>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "agent.h"
 #include "alert_sink.h"
 #include "edr_handle.h"
 #include "field_traits.h"
 #include "file_source.h"
+#include "os_handle.h"
 #include "os_source.h"
 #include "copy_stats.h"
 
@@ -98,7 +101,12 @@ int main(int argc, char** argv) {
         if (config.use_file) {
             source = std::make_unique<nano_edr::FileSource>(config.path);
         } else {
-            source = std::make_unique<nano_edr::OsSource>(config.path);
+            auto opened = nano_edr::OsHandle::Open(config.path);
+            if (!opened) {
+                std::print(stderr, "Error: {}\n", opened.error().Message());
+                return 1;
+            }
+            source = std::make_unique<nano_edr::OsSource>(std::move(*opened));
         }
         nano_edr::FanOutSink targets;
         targets.Add(nano_edr::ConsoleSink());
